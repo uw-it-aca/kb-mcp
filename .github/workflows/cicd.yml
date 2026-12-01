@@ -49,8 +49,8 @@ jobs:
 
     permissions:
       contents: read
-      # For the vulnerability scan's Security-tab upload, if it's turned back
-      # on: it writes code scanning results and reads this workflow run.
+      # The vulnerability scan uploads its results to the repo's Security tab,
+      # and the upload reads this workflow run's details.
       security-events: write
       actions: read
 
@@ -112,10 +112,6 @@ jobs:
         with:
           image_tag: ${{ needs.context.outputs.image_tag }}
           severity: 'HIGH,CRITICAL'
-          # Uploading to the Security tab needs Code Security on a private
-          # repo. The scan summary and the results artifact remain. Drop this
-          # if the repo goes public or gets Code Security.
-          upload_results: 'false'
 
       - name: Push Image to Repository
         if: github.event_name == 'push'
