@@ -61,8 +61,13 @@ def main(argv: list[str] | None = None) -> int:
 def serve_http(args) -> int:
     import uvicorn
 
-    from .hosted import (SettingsError, build_app, provider_from_env, sync_settings_from_env,
-                         synced_config)
+    from .hosted import (
+        SettingsError,
+        build_app,
+        provider_from_env,
+        sync_settings_from_env,
+        synced_config,
+    )
 
     try:
         provider = provider_from_env()
