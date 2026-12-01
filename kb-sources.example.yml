@@ -1,0 +1,27 @@
+# Copy to kb-sources.yml (gitignored) and point the paths at your own checkouts.
+# Each path must be the root of a git checkout. Relative paths are resolved
+# against this file's directory; ~ and $VARS are expanded.
+
+sources:
+  # The glue repo: how apps, services and dependencies fit together.
+  # By default every .md/.rst/.txt/.yaml/.yml file in it is indexed.
+  - name: copilot-knowledge
+    role: glue
+    path: ~/devel/copilot-knowledge
+    description: How our apps, services and dependencies fit together.
+
+  # App repos: only their docs are indexed, never code. The default include
+  # is the top-level README plus docs/**/*.md, .rst and .txt.
+  - name: gradepage
+    role: app
+    path: ~/devel/gradepage
+    description: Grade submission app.
+
+  # include/exclude override the defaults with repo-relative globs.
+  # `**` spans directories, `*` doesn't, and patterns are anchored at the
+  # repo root, so `README*` matches only the top-level README.
+  # - name: myuw
+  #   role: app
+  #   path: ~/devel/myuw
+  #   include: ["README*", "docs/**", "myuw/docs/**/*.md"]
+  #   exclude: ["docs/archive/**"]
