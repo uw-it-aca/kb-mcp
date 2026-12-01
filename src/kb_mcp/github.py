@@ -27,6 +27,13 @@ class GitHubUser:
     login: str
 
 
+@dataclass(frozen=True)
+class RepoInfo:
+    full_name: str
+    default_branch: str
+    description: str
+
+
 class GitHubClient:
     def __init__(
         self,
@@ -81,9 +88,23 @@ class GitHubClient:
         body = r.json()
         return GitHubUser(id=int(body["id"]), login=body["login"])
 
+    async def repo_info(self, repo: str) -> RepoInfo:
+        """Default branch and description of a repo the App's installation can read."""
+        token = await self.installation_token()
+        r = await self._http.get(f"{self.api_url}/repos/{repo}", headers={"Authorization": f"Bearer {token}"})
+        if r.status_code == 404:
+            raise GitHubError(
+                f"the GitHub App's installation on {self.org} can't see {repo}: give the App "
+                f"Contents: read and add {repo} to its installation's selected repositories"
+            )
+        if r.status_code != 200:
+            raise GitHubError(f"GET /repos/{repo} failed: {r.status_code}")
+        body = r.json()
+        return RepoInfo(body["full_name"], body["default_branch"], body.get("description") or "")
+
     async def is_org_member(self, user_id: int) -> bool:
         """Membership by numeric ID: logins can be renamed, then re-registered by someone else."""
-        token = await self._app_installation_token()
+        token = await self.installation_token()
         auth = {"Authorization": f"Bearer {token}"}
         r = await self._http.get(f"{self.api_url}/user/{user_id}", headers=auth)
         if r.status_code == 404:
@@ -98,7 +119,8 @@ class GitHubClient:
             return False
         raise GitHubError(f"org membership check failed: {r.status_code}")
 
-    async def _app_installation_token(self) -> str:
+    async def installation_token(self) -> str:
+        """A token for the App's installation on the org, cached until shortly before it expires."""
         if self._installation_token and self._installation_token[1] > time.time() + 300:
             return self._installation_token[0]
         now = int(time.time())

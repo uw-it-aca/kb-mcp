@@ -11,13 +11,17 @@ such as local credential files, also stays out of the KB.
 from __future__ import annotations
 
 import hashlib
+import logging
+import os
 import re
 import subprocess
 from dataclasses import dataclass
-from functools import cached_property
 from pathlib import Path
 
 from .config import SourceConfig
+from .redact import redact
+
+log = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 2_000_000
 GIT_TIMEOUT = 30
@@ -69,14 +73,16 @@ class Source:
         self._include = [glob_to_regex(p) for p in cfg.include]
         self._exclude = [glob_to_regex(p) for p in cfg.exclude]
         self._listed: frozenset[str] = frozenset()
+        self._reported: set[str] = set()
 
     def matches(self, rel: str) -> bool:
         return any(r.match(rel) for r in self._include) and not any(
             r.match(rel) for r in self._exclude
         )
 
-    @cached_property
+    @property
     def is_git(self) -> bool:
+        # Not cached: in hosted mode the checkout appears after startup.
         try:
             out = self._git("rev-parse", "--show-toplevel")
         except (OSError, subprocess.SubprocessError):
@@ -106,10 +112,19 @@ class Source:
         p = self._safe_file(rel)
         if p is None:
             return None
-        data = p.read_bytes()
+        try:
+            data = p.read_bytes()
+        except OSError:
+            return None  # removed by a sync between listing and reading
         if b"\0" in data[:8192]:
             return None
-        return data.decode("utf-8", errors="replace")
+        text, findings = redact(data.decode("utf-8", errors="replace"))
+        if findings and rel not in self._reported:
+            # Logged once per file per process; the values themselves never are.
+            self._reported.add(rel)
+            where = ", ".join(f"{f.rule} at line {f.line}" for f in findings)
+            log.warning("%s:%s: redacted %s", self.name, rel, where)
+        return text
 
     def fingerprint(self, files: list[str]) -> str:
         h = hashlib.sha256()
@@ -133,7 +148,9 @@ class Source:
         n = limit if not filter_files else max(limit * 10, 50)
         try:
             out = self._git(
-                "log", f"-n{n}", "--no-merges", "--name-only",
+                # --no-renames: rename detection compares file contents, and
+                # the file list is all recent_changes needs.
+                "log", f"-n{n}", "--no-merges", "--no-renames", "--name-only",
                 "--format=%x1e%h%x1f%cI%x1f%an%x1f%s",
             )
         except subprocess.CalledProcessError:
@@ -168,7 +185,10 @@ class Source:
     def _git(self, *args: str) -> str:
         # fsmonitor is the one repo-config setting a read-only command like
         # ls-files would execute, so keep it off regardless of the repo's config.
+        # GIT_NO_LAZY_FETCH: reads must never reach the network; in hosted mode
+        # the sync is the only thing that talks to GitHub.
         return subprocess.run(
             ["git", "-c", "core.fsmonitor=false", "-C", str(self.root), *args],
             capture_output=True, text=True, check=True, timeout=GIT_TIMEOUT,
+            env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"},
         ).stdout

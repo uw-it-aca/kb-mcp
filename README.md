@@ -16,7 +16,7 @@ The knowledge base is:
 | Phase | Scope | State |
 |---|---|---|
 | 0 | Local stdio server over your own checkouts, read tools | **This release** |
-| 1 | Hosted on GKE, GitHub sign-in (org membership), synced from GitHub | In progress: sign-in works locally, see [testing hosted mode locally](docs/hosted-local-test.md) |
+| 1 | Hosted on GKE, GitHub sign-in (org membership), synced from GitHub | In progress: sign-in and GitHub sync verified locally ([testing hosted mode locally](docs/hosted-local-test.md)); GKE deployment next |
 | 2 | Write-back: corrections to the glue repo as reviewed PRs, issues for everything else | Planned |
 
 ## Tools
@@ -68,6 +68,28 @@ most every 2 seconds), so a `git pull` or a local edit shows up on the next call
    Copilot's agent mode then lists the `kb` tools. Keep your checkouts current
    with `git pull`; the server picks up changes on its own.
 
+## Hosted mode
+
+`kb-mcp --http` serves the KB over HTTP behind GitHub sign-in (members of the
+GitHub org only) and keeps its own clone of the KB repo, synced through a
+GitHub App. See [testing hosted mode locally](docs/hosted-local-test.md) for
+the full setup. Settings are environment variables:
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `KB_PUBLIC_URL` | yes | Public base URL, e.g. `https://kb.example.uw.edu` |
+| `KB_SIGNING_KEY` | yes | Random secret (32+ characters) that signs registrations and tokens. Changing it signs everyone out |
+| `GITHUB_ORG` | yes | Org whose members may sign in, and where the App is installed |
+| `GITHUB_APP_ID`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` | yes | The GitHub App |
+| `GITHUB_APP_PRIVATE_KEY` or `GITHUB_APP_PRIVATE_KEY_FILE` | yes | The App's private key, inline or as a file path |
+| `KB_REPO` | | `owner/name` of the KB repo to sync. Without it, `--config` sources are read from disk as in local mode |
+| `KB_SYNC_INTERVAL` | | Seconds between fetches (default 300, minimum 30) |
+| `KB_DATA_DIR` | | Where the clone lives (default `/tmp/kb-mcp`) |
+| `KB_REDIRECT_URIS` | | Extra exact OAuth redirect URIs to allow, comma-separated. Loopback and `vscode.dev` are always allowed |
+
+The GitHub App needs *Members: read* (organization) and *Contents: read*
+(repository), installed on the org with only the KB repo selected.
+
 ## What is and isn't exposed
 
 - **Files are listed through git** (tracked files plus untracked files that
@@ -80,6 +102,10 @@ most every 2 seconds), so a `git pull` or a local edit shows up on the next call
 - **App repos contribute docs only.** Code is never indexed; the assistant
   already sees code in your workspace.
 - Files over 2 MB and binary files are skipped.
+- **Credentials are redacted** before anything is indexed or returned:
+  private key blocks, GitHub/AWS/Google/Slack token formats, JWTs and passwords
+  in URLs become `[REDACTED:<rule>]`, line numbers unchanged. The server logs
+  the file and line (never the value) so the source can be fixed.
 - Git runs with `core.fsmonitor` forced off, since that is the one repo-config
   setting a read-only command would otherwise execute.
 - Content is returned to the assistant as reference data, and the server's
@@ -109,4 +135,6 @@ Layout:
 - `src/kb_mcp/server.py`: MCP wiring (`mcp` SDK 2.x `MCPServer`)
 - `src/kb_mcp/hosted.py`: hosted mode (HTTP, settings from environment variables)
 - `src/kb_mcp/auth.py`: OAuth authorization server that delegates sign-in to GitHub; stateless signed tokens
-- `src/kb_mcp/github.py`: GitHub OAuth exchange and org membership checks via the GitHub App
+- `src/kb_mcp/github.py`: GitHub OAuth exchange, org membership checks and repo lookups via the GitHub App
+- `src/kb_mcp/sync.py`: the hosted server's own clone of the KB repo
+- `src/kb_mcp/redact.py`: credential redaction

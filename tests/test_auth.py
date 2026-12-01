@@ -34,6 +34,7 @@ class FakeGitHub:
         self.users = {"good-alice": (42, "alice"), "good-bob": (99, "bob")}
         self.members = {"alice"}
         self.membership_calls = 0
+        self.repos = {}  # "owner/name" -> API body, for repos the installation can see
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
         url, auth = request.url, request.headers.get("authorization", "")
@@ -53,6 +54,9 @@ class FakeGitHub:
         if url.path == "/app/installations/7/access_tokens":
             return httpx2.Response(201, json={"token": "ghs_installation"})
         assert auth == "Bearer ghs_installation", f"unexpected auth for {url}"
+        if url.path.startswith("/repos/"):
+            repo = url.path.removeprefix("/repos/")
+            return httpx2.Response(200, json=self.repos[repo]) if repo in self.repos else httpx2.Response(404)
         if url.path.startswith("/user/"):
             uid = int(url.path.rsplit("/", 1)[1])
             for u, login in self.users.values():

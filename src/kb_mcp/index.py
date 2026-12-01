@@ -97,6 +97,11 @@ class Index:
         self._lock = threading.RLock()
         self._last_check = 0.0
 
+    @property
+    def lock(self) -> threading.RLock:
+        """Held while the index rebuilds; a sync holds it while it changes files."""
+        return self._lock
+
     def files(self, source: str) -> list[str]:
         self.refresh()
         return self._files.get(source, [])
