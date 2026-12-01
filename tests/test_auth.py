@@ -328,6 +328,46 @@ def test_expired_access_token_rejected(provider, kb, monkeypatch):
     run(provider, kb, scenario)
 
 
+# Every URL the hosted app serves, and whether it may answer without sign-in.
+# Only /mcp serves KB content. The rest are the OAuth flow itself, which has
+# to be reachable before signing in, plus a contentless health check. A new
+# route fails test_route_inventory until it's added here deliberately.
+PUBLIC_ROUTES = {
+    "/.well-known/oauth-authorization-server",   # OAuth server metadata (RFC 8414)
+    "/.well-known/oauth-protected-resource/mcp",  # where to sign in for /mcp (RFC 9728)
+    "/register",                                  # client registration; yields no access
+    "/authorize",                                 # starts sign-in, redirects to GitHub
+    "/auth/callback",                             # GitHub's return; needs our signed state
+    "/token",                                     # needs a code or refresh token from sign-in
+    "/healthz",                                   # {"ok": bool} only
+}
+SIGNED_IN_ROUTES = {"/mcp"}
+
+
+def _paths(routes, prefix=""):
+    for r in routes:
+        path = prefix + getattr(r, "path", "")
+        if getattr(r, "routes", None):
+            yield from _paths(r.routes, path)
+        else:
+            yield path
+
+
+def test_route_inventory(provider, kb):
+    app = build_app(kb, provider)
+    assert set(_paths(app.routes)) == PUBLIC_ROUTES | SIGNED_IN_ROUTES
+
+
+def test_kb_content_requires_sign_in_for_every_method(provider, kb):
+    async def scenario(client):
+        for method in ("GET", "POST", "PUT", "DELETE", "PATCH"):
+            r = await client.request(method, "/mcp", headers={"Accept": "application/json, text/event-stream"})
+            assert r.status_code == 401, method
+        assert (await client.get("/anything-else")).status_code == 404
+
+    run(provider, kb, scenario)
+
+
 def test_healthz_is_public(provider, kb):
     async def scenario(client):
         r = await client.get("/healthz")

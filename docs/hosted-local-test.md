@@ -30,8 +30,19 @@ it keeps serving the last good copy and logs `sync failed`.
 
 ## 1. Create a development GitHub App
 
-Use a separate app for local testing so the production app never has a
-`localhost` callback. In the org: **Settings → Developer settings → GitHub
+**The team already has one.** `kb-mcp-dev` is set up on the org, and its App
+ID, Client ID, client secret and private key are in the team's password
+manager. Take those and skip to step 2. Generate your own `KB_SIGNING_KEY`;
+it isn't shared.
+
+The shared dev app must only ever have write access to a scratch repo, never
+to the real KB, so its shared credentials can't change anything that matters.
+Rotate its key and secret (GitHub allows several at once: add the new one,
+update the password manager, delete the old) when someone with access leaves
+the team.
+
+To create one from scratch, for example in another org: use a separate app
+from production, so the production app never has a `localhost` callback. In the org: **Settings → Developer settings → GitHub
 Apps → New GitHub App**.
 
 | Field | Value |
@@ -84,7 +95,7 @@ KB_REPO=uw-it-aca/copilot-knowledge-shared
 Build and run, from the kb-mcp checkout:
 
 ```bash
-docker build --target runtime -t kb-mcp:local .
+docker build --target app-container -t kb-mcp:local .
 ```
 
 ```bash

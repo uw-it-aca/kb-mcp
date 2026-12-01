@@ -1,0 +1,112 @@
+# Copyright 2026 UWIT, University of Washington
+# SPDX-License-Identifier: Apache-2.0
+
+# Values for uw-it-aca/django-production-chart. kb-mcp isn't a Django app, so
+# the Django-specific parts of the chart (release job, database, memcached,
+# metrics) are switched off. Deployed from `main` only; there is no test instance.
+
+repo: kb-mcp
+instance: prod
+namespace:
+  enabled: true
+
+containerPort: 8000
+
+# No /scripts/deploy.sh release job: there are no migrations.
+deploymentInitialization:
+  enabled: false
+
+# Two replicas for availability during node drains and rollouts. Each keeps its
+# own clone and index; sign-in is stateless, so any replica serves any user.
+replicaCount: 2
+autoscaling:
+  enabled: false
+affinity:
+  podsSpanNodes: true
+
+# Ready once the first sync from GitHub has finished and the index has files.
+readiness:
+  enabled: true
+  httpGet:
+    path: /healthz
+    port: http
+
+lifecycle:
+  enabled: true
+  preStop:
+    enabled: true
+
+securityPolicy:
+  enabled: true
+
+database:
+  engine: ""
+
+metrics:
+  enabled: false
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 25m
+    memory: 256Mi
+
+gateway:
+  enabled: true
+  hostnames:
+    - kb-mcp.axdd.s.uw.edu
+
+environmentVariables:
+  - name: KB_PUBLIC_URL
+    value: https://kb-mcp.axdd.s.uw.edu
+  - name: GITHUB_ORG
+    value: uw-it-aca
+  - name: KB_REPO
+    value: uw-it-aca/copilot-knowledge-shared
+  - name: KB_SYNC_INTERVAL
+    value: "300"
+  - name: KB_DATA_DIR
+    value: /tmp/kb-mcp
+
+# Everything about the GitHub App and token signing comes from Vault. See
+# docs/deployment.md for the Vault path and keys.
+externalSecrets:
+  enabled: true
+  secrets:
+    - name: kb-mcp.axdd.s.uw.edu-secrets
+      externalKey: kb-mcp/prod/secrets
+      data:
+        - name: github-app-id
+          property: github-app-id
+        - name: github-app-client-id
+          property: github-app-client-id
+        - name: github-app-client-secret
+          property: github-app-client-secret
+        - name: github-app-private-key
+          property: github-app-private-key
+        - name: kb-signing-key
+          property: kb-signing-key
+
+environmentVariablesSecrets:
+  githubAppId:
+    name: GITHUB_APP_ID
+    secretName: kb-mcp.axdd.s.uw.edu-secrets
+    secretKey: github-app-id
+  githubAppClientId:
+    name: GITHUB_APP_CLIENT_ID
+    secretName: kb-mcp.axdd.s.uw.edu-secrets
+    secretKey: github-app-client-id
+  githubAppClientSecret:
+    name: GITHUB_APP_CLIENT_SECRET
+    secretName: kb-mcp.axdd.s.uw.edu-secrets
+    secretKey: github-app-client-secret
+  githubAppPrivateKey:
+    name: GITHUB_APP_PRIVATE_KEY
+    secretName: kb-mcp.axdd.s.uw.edu-secrets
+    secretKey: github-app-private-key
+  kbSigningKey:
+    name: KB_SIGNING_KEY
+    secretName: kb-mcp.axdd.s.uw.edu-secrets
+    secretKey: kb-signing-key

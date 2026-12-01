@@ -156,10 +156,9 @@ def _add_sync(app: Starlette, kb: KB, github: GitHubClient, rs: RepoSync, interv
         await sync_once(kb, rs, github)
         kb.index.refresh(force=True)
         log.info("%s: %d files indexed", rs.repo, len(kb.index.files(kb.sources[0].name)))
-        async with inner(a) as state:
-            async with anyio.create_task_group() as tg:
-                tg.start_soon(loop)
-                yield state
-                tg.cancel_scope.cancel()
+        async with inner(a) as state, anyio.create_task_group() as tg:
+            tg.start_soon(loop)
+            yield state
+            tg.cancel_scope.cancel()
 
     app.router.lifespan_context = lifespan

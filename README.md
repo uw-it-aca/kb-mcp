@@ -112,12 +112,18 @@ The GitHub App needs *Members: read* (organization) and *Contents: read*
   instructions tell it to treat it that way. Even so, keep secrets out of the
   KB repos: anything in them is readable through this server.
 
+## Deployment
+
+Production runs at `https://kb-mcp.axdd.s.uw.edu` on GKE through the shared
+uw-it-aca CI/CD and Helm chart. See [deployment](docs/deployment.md) for the
+one-time setup (production GitHub App, Vault, DNS) and troubleshooting.
+
 ## Development
 
 The test suite runs in Docker, which is also how the hosted version will ship:
 
 ```bash
-docker build --target test -t kb-mcp:test .
+docker build --target app-test-container -t kb-mcp:test .
 ```
 
 ```bash
