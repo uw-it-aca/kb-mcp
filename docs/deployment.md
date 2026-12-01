@@ -36,7 +36,9 @@ Same as `kb-mcp-dev` except:
 
 | Field | Value |
 |---|---|
-| Name | `kb-mcp` |
+| Name | `uw-it-aca-kb-mcp` (App names are unique across all of GitHub; `kb-mcp` belongs to someone else) |
+| Description | `Sign-in for the team knowledge base MCP server (kb-mcp.axdd.s.uw.edu). Checks that you're a uw-it-aca member; reads only the knowledge base repo.` (people see this on GitHub's authorization screen) |
+| Homepage URL | `https://github.com/uw-it-aca/kb-mcp` |
 | Callback URL | `https://kb-mcp.axdd.s.uw.edu/auth/callback` (only this one; no localhost) |
 | Webhook → Active | off |
 | Organization → Members | Read-only |
