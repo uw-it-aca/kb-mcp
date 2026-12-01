@@ -1,3 +1,6 @@
+# Copyright 2026 UWIT, University of Washington
+# SPDX-License-Identifier: Apache-2.0
+
 FROM python:3.13-slim AS base
 
 # Source checkouts are bind-mounted and owned by the host user, so git must

@@ -1,3 +1,6 @@
+# Copyright 2026 UWIT, University of Washington
+# SPDX-License-Identifier: Apache-2.0
+
 import pytest
 
 from kb_mcp.sources import Source, glob_to_regex

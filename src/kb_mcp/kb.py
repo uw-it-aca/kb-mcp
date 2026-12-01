@@ -1,3 +1,6 @@
+# Copyright 2026 UWIT, University of Washington
+# SPDX-License-Identifier: Apache-2.0
+
 """The read operations behind the MCP tools, as plain methods that return text.
 
 Kept separate from the server wiring so they can be tested without an MCP client.

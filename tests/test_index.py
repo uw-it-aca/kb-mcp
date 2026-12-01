@@ -1,3 +1,6 @@
+# Copyright 2026 UWIT, University of Washington
+# SPDX-License-Identifier: Apache-2.0
+
 from kb_mcp.index import CHUNK_LINES, split_sections
 
 from .conftest import GLUE_ARCH

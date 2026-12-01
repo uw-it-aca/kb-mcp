@@ -1,3 +1,6 @@
+# Copyright 2026 UWIT, University of Washington
+# SPDX-License-Identifier: Apache-2.0
+
 """Entry point: `kb-mcp --config kb-sources.yml` serves the KB over stdio."""
 
 from __future__ import annotations

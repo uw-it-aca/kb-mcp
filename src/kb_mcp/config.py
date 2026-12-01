@@ -1,3 +1,6 @@
+# Copyright 2026 UWIT, University of Washington
+# SPDX-License-Identifier: Apache-2.0
+
 """Load kb-sources.yml: which repos make up the knowledge base and which paths in each."""
 
 from __future__ import annotations

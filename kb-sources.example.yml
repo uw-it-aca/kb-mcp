@@ -1,3 +1,6 @@
+# Copyright 2026 UWIT, University of Washington
+# SPDX-License-Identifier: Apache-2.0
+
 # Copy to kb-sources.yml (gitignored) and point the paths at your own checkouts.
 # Each path must be the root of a git checkout. Relative paths are resolved
 # against this file's directory; ~ and $VARS are expanded.

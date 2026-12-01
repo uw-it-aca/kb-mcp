@@ -1,3 +1,6 @@
+# Copyright 2026 UWIT, University of Washington
+# SPDX-License-Identifier: Apache-2.0
+
 """Full-text index over the KB, one row per markdown heading section.
 
 The index lives in memory and is rebuilt per source whenever that source's files

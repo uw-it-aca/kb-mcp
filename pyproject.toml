@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "MCP server that makes the team knowledge base searchable from any MCP-capable assistant"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "Apache-2.0"
 dependencies = [
     "mcp>=2.3,<3",
     "pyyaml>=6",
@@ -16,7 +17,7 @@ test = ["pytest>=8"]
 kb-mcp = "kb_mcp.__main__:main"
 
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

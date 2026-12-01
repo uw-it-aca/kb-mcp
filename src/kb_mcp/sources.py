@@ -1,3 +1,6 @@
+# Copyright 2026 UWIT, University of Washington
+# SPDX-License-Identifier: Apache-2.0
+
 """A source is one repo checkout: which of its files are in the KB, and its git metadata.
 
 Files are listed through git (tracked, plus untracked files that aren't ignored),

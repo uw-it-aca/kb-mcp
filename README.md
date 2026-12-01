@@ -40,7 +40,7 @@ most every 2 seconds), so a `git pull` or a local edit shows up on the next call
 1. Install (Python 3.11+):
 
    ```bash
-   pipx install git+https://github.com/<org>/kb-mcp
+   pipx install git+https://github.com/uw-it-aca/kb-mcp
    ```
 
 2. Copy [`kb-sources.example.yml`](kb-sources.example.yml) to
