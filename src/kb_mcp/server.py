@@ -7,10 +7,14 @@ from __future__ import annotations
 
 from typing import Annotated
 
+from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import Field
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
 
+from .auth import CALLBACK_PATH, SCOPE, GitHubOAuthProvider
 from .kb import KB
 
 INSTRUCTIONS = """\
@@ -38,8 +42,34 @@ OptionalSource = Annotated[
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 
 
-def build_server(kb: KB, name: str = "kb") -> MCPServer:
-    mcp = MCPServer(name, instructions=INSTRUCTIONS)
+def build_server(kb: KB, name: str = "kb", auth: GitHubOAuthProvider | None = None) -> MCPServer:
+    """The MCP server. With `auth`, it also serves OAuth and requires sign-in for /mcp."""
+    if auth is None:
+        mcp = MCPServer(name, instructions=INSTRUCTIONS)
+    else:
+        mcp = MCPServer(
+            name,
+            instructions=INSTRUCTIONS,
+            auth_server_provider=auth,
+            auth=AuthSettings(
+                issuer_url=auth.config.public_url,
+                resource_server_url=auth.config.resource_url,
+                validate_token_resource=True,
+                required_scopes=[SCOPE],
+                client_registration_options=ClientRegistrationOptions(
+                    enabled=True, valid_scopes=[SCOPE], default_scopes=[SCOPE]
+                ),
+            ),
+        )
+
+        @mcp.custom_route(CALLBACK_PATH, methods=["GET"])
+        async def auth_callback(request: Request) -> Response:
+            return await auth.handle_callback(request)
+
+    @mcp.custom_route("/healthz", methods=["GET"])
+    async def healthz(request: Request) -> Response:
+        # Deliberately minimal: it's reachable without signing in.
+        return JSONResponse({"ok": all(kb.index.files(s.name) for s in kb.sources)})
 
     @mcp.tool(annotations=READ_ONLY, structured_output=False)
     def list_sources() -> str:

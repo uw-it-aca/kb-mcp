@@ -8,9 +8,9 @@
 sources:
   # The glue repo: how apps, services and dependencies fit together.
   # By default every .md/.rst/.txt/.yaml/.yml file in it is indexed.
-  - name: copilot-knowledge
+  - name: copilot-knowledge-shared
     role: glue
-    path: ~/devel/copilot-knowledge
+    path: ~/devel/copilot-knowledge-shared
     description: How our apps, services and dependencies fit together.
 
   # App repos: only their docs are indexed, never code. The default include

@@ -1,0 +1,319 @@
+# Copyright 2026 UWIT, University of Washington
+# SPDX-License-Identifier: Apache-2.0
+
+"""The full hosted sign-in flow against a fake GitHub, through the real ASGI app."""
+
+import asyncio
+import base64
+import hashlib
+import json
+import secrets
+from urllib.parse import parse_qs, urlparse
+
+import httpx2
+import jwt
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+import kb_mcp.auth as auth_module
+from kb_mcp.auth import AuthConfig, GitHubOAuthProvider, is_allowed_redirect
+from kb_mcp.github import GitHubClient
+from kb_mcp.hosted import build_app
+
+PUBLIC = "https://kb.test"
+ORG = "uw-it-aca"
+LOOPBACK = "http://127.0.0.1:33418/"
+
+
+class FakeGitHub:
+    """Just enough of github.com and api.github.com for sign-in and membership."""
+
+    def __init__(self, public_key):
+        self.public_key = public_key
+        self.users = {"good-alice": (42, "alice"), "good-bob": (99, "bob")}
+        self.members = {"alice"}
+        self.membership_calls = 0
+
+    def handler(self, request: httpx2.Request) -> httpx2.Response:
+        url, auth = request.url, request.headers.get("authorization", "")
+        if url.host == "github.com" and url.path == "/login/oauth/access_token":
+            code = parse_qs(request.content.decode())["code"][0]
+            if code in self.users:
+                return httpx2.Response(200, json={"access_token": f"gho_{code}"})
+            return httpx2.Response(200, json={"error": "bad_verification_code"})
+        if url.path == "/user":
+            code = auth.removeprefix("Bearer gho_")
+            uid, login = self.users[code]
+            return httpx2.Response(200, json={"id": uid, "login": login})
+        if url.path == f"/orgs/{ORG}/installation":
+            claims = jwt.decode(auth.removeprefix("Bearer "), self.public_key, algorithms=["RS256"])
+            assert claims["iss"] == "123"
+            return httpx2.Response(200, json={"id": 7})
+        if url.path == "/app/installations/7/access_tokens":
+            return httpx2.Response(201, json={"token": "ghs_installation"})
+        assert auth == "Bearer ghs_installation", f"unexpected auth for {url}"
+        if url.path.startswith("/user/"):
+            uid = int(url.path.rsplit("/", 1)[1])
+            for u, login in self.users.values():
+                if u == uid:
+                    return httpx2.Response(200, json={"login": login})
+            return httpx2.Response(404)
+        if url.path.startswith(f"/orgs/{ORG}/members/"):
+            self.membership_calls += 1
+            login = url.path.rsplit("/", 1)[1]
+            return httpx2.Response(204 if login in self.members else 404)
+        return httpx2.Response(404)
+
+
+@pytest.fixture
+def fake_github():
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                            serialization.NoEncryption()).decode()
+    fake = FakeGitHub(key.public_key())
+    fake.private_pem = pem
+    return fake
+
+
+@pytest.fixture
+def provider(fake_github):
+    github = GitHubClient(org=ORG, app_id="123", client_id="Iv1.test", client_secret="shh",
+                          private_key=fake_github.private_pem,
+                          transport=httpx2.MockTransport(fake_github.handler))
+    return GitHubOAuthProvider(AuthConfig(public_url=PUBLIC, signing_key="k" * 40), github)
+
+
+def run(provider, kb, scenario):
+    """Run an async scenario against the app with its lifespan started."""
+    app = build_app(kb, provider)
+
+    async def main():
+        async with app.router.lifespan_context(app):
+            transport = httpx2.ASGITransport(app=app)
+            async with httpx2.AsyncClient(transport=transport, base_url=PUBLIC) as client:
+                return await scenario(client)
+
+    return asyncio.run(main())
+
+
+def pkce():
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    return verifier, challenge
+
+
+async def register(client, redirect=LOOPBACK, method="none"):
+    r = await client.post("/register", json={
+        "redirect_uris": [redirect],
+        "token_endpoint_auth_method": method,
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "client_name": "Test Client",
+    })
+    return r
+
+
+async def sign_in(client, client_id, github_code="good-alice", client_secret=None):
+    """Drive authorize -> GitHub -> callback -> token. Returns (callback redirect query, token response)."""
+    verifier, challenge = pkce()
+    r = await client.get("/authorize", params={
+        "response_type": "code", "client_id": client_id, "redirect_uri": LOOPBACK,
+        "code_challenge": challenge, "code_challenge_method": "S256", "state": "client-state",
+        "resource": f"{PUBLIC}/mcp",
+    })
+    assert r.status_code == 302, r.text
+    github_url = urlparse(r.headers["location"])
+    assert github_url.netloc == "github.com" and github_url.path == "/login/oauth/authorize"
+    gh_query = parse_qs(github_url.query)
+    assert gh_query["redirect_uri"] == [f"{PUBLIC}/auth/callback"]
+
+    r = await client.get("/auth/callback", params={"code": github_code, "state": gh_query["state"][0]})
+    assert r.status_code == 302
+    back = urlparse(r.headers["location"])
+    assert f"{back.scheme}://{back.netloc}{back.path}" == LOOPBACK
+    query = {k: v[0] for k, v in parse_qs(back.query).items()}
+    if "code" not in query:
+        return query, None
+    form = {"grant_type": "authorization_code", "code": query["code"], "redirect_uri": LOOPBACK,
+            "client_id": client_id, "code_verifier": verifier, "resource": f"{PUBLIC}/mcp"}
+    if client_secret:
+        form["client_secret"] = client_secret
+    return query, await client.post("/token", data=form)
+
+
+async def call_tool(client, token, name, arguments):
+    return await client.post(
+        "/mcp",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json, text/event-stream",
+                 "MCP-Protocol-Version": "2025-11-25"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}},
+    )
+
+
+def test_full_sign_in_flow(provider, kb):
+    async def scenario(client):
+        # Unauthenticated: 401 pointing at the protected-resource metadata.
+        r = await call_tool(client, "nope", "list_sources", {})
+        assert r.status_code == 401
+        assert "resource_metadata" in r.headers["www-authenticate"]
+        meta = (await client.get("/.well-known/oauth-protected-resource/mcp")).json()
+        assert meta["authorization_servers"] == [f"{PUBLIC}/"] or meta["authorization_servers"] == [PUBLIC]
+        assert (await client.get("/.well-known/oauth-authorization-server")).status_code == 200
+
+        r = await register(client)
+        assert r.status_code == 201, r.text
+        client_id = r.json()["client_id"]
+        assert client_id.startswith("kbc.")
+
+        query, r = await sign_in(client, client_id)
+        assert query["state"] == "client-state"
+        assert r.status_code == 200, r.text
+        tokens = r.json()
+        assert tokens["scope"] == "kb:read" and tokens["refresh_token"]
+
+        r = await call_tool(client, tokens["access_token"], "grep", {"pattern": "idp\\.example\\.edu"})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert "idp.example.edu" in body["result"]["content"][0]["text"]
+
+        # Refresh rotates both tokens and rechecks membership.
+        r = await client.post("/token", data={"grant_type": "refresh_token", "client_id": client_id,
+                                              "refresh_token": tokens["refresh_token"]})
+        assert r.status_code == 200, r.text
+        assert (await call_tool(client, r.json()["access_token"], "list_sources", {})).status_code == 200
+
+    run(provider, kb, scenario)
+
+
+def test_code_is_single_use(provider, kb):
+    async def scenario(client):
+        client_id = (await register(client)).json()["client_id"]
+        verifier, challenge = pkce()
+        r = await client.get("/authorize", params={
+            "response_type": "code", "client_id": client_id, "redirect_uri": LOOPBACK,
+            "code_challenge": challenge, "code_challenge_method": "S256", "state": "s"})
+        state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+        r = await client.get("/auth/callback", params={"code": "good-alice", "state": state})
+        code = parse_qs(urlparse(r.headers["location"]).query)["code"][0]
+        form = {"grant_type": "authorization_code", "code": code, "redirect_uri": LOOPBACK,
+                "client_id": client_id, "code_verifier": verifier}
+        assert (await client.post("/token", data=form)).status_code == 200
+        r = await client.post("/token", data=form)
+        assert r.status_code == 400 and r.json()["error"] == "invalid_grant"
+
+    run(provider, kb, scenario)
+
+
+def test_non_member_is_refused(provider, kb):
+    async def scenario(client):
+        client_id = (await register(client)).json()["client_id"]
+        query, r = await sign_in(client, client_id, github_code="good-bob")
+        assert r is None
+        assert query["error"] == "access_denied"
+        assert "bob is not a member of uw-it-aca" in query["error_description"]
+
+    run(provider, kb, scenario)
+
+
+def test_removed_member_loses_access(provider, kb, fake_github, monkeypatch):
+    async def scenario(client):
+        client_id = (await register(client)).json()["client_id"]
+        _, r = await sign_in(client, client_id)
+        tokens = r.json()
+        assert (await call_tool(client, tokens["access_token"], "list_sources", {})).status_code == 200
+
+        fake_github.members.clear()
+        # Cached membership still lets the request through...
+        assert (await call_tool(client, tokens["access_token"], "list_sources", {})).status_code == 200
+        # ...until the cache expires.
+        provider._membership.clear()
+        assert (await call_tool(client, tokens["access_token"], "list_sources", {})).status_code == 401
+        # Refresh rechecks GitHub directly.
+        r = await client.post("/token", data={"grant_type": "refresh_token", "client_id": client_id,
+                                              "refresh_token": tokens["refresh_token"]})
+        assert r.status_code == 400 and r.json()["error"] == "invalid_grant"
+
+    run(provider, kb, scenario)
+
+
+def test_membership_is_cached(provider, kb, fake_github):
+    async def scenario(client):
+        client_id = (await register(client)).json()["client_id"]
+        _, r = await sign_in(client, client_id)
+        token = r.json()["access_token"]
+        calls = fake_github.membership_calls
+        for _ in range(3):
+            await call_tool(client, token, "list_sources", {})
+        assert fake_github.membership_calls == calls
+
+    run(provider, kb, scenario)
+
+
+def test_confidential_client_uses_derived_secret(provider, kb):
+    async def scenario(client):
+        reg = (await register(client, method="client_secret_post")).json()
+        assert reg["client_secret"]
+        _, r = await sign_in(client, reg["client_id"], client_secret=reg["client_secret"])
+        assert r.status_code == 200, r.text
+        _, r = await sign_in(client, reg["client_id"], client_secret="wrong")
+        assert r.status_code == 401
+
+    run(provider, kb, scenario)
+
+
+def test_disallowed_redirect_uri_rejected(provider, kb):
+    async def scenario(client):
+        r = await register(client, redirect="https://evil.example/cb")
+        assert r.status_code == 400
+        assert r.json()["error"] == "invalid_redirect_uri"
+
+    run(provider, kb, scenario)
+
+
+def test_tampered_tokens_rejected(provider, kb):
+    async def scenario(client):
+        client_id = (await register(client)).json()["client_id"]
+        _, r = await sign_in(client, client_id)
+        access = r.json()["access_token"]
+        # A token signed with another key, and a refresh token used as an access token.
+        forged = jwt.encode({"aud": "access", "sub": "42", "login": "alice", "client_id": client_id,
+                             "scopes": ["kb:read"], "exp": 9999999999}, "x" * 40, algorithm="HS256")
+        assert (await call_tool(client, forged, "list_sources", {})).status_code == 401
+        assert (await call_tool(client, r.json()["refresh_token"], "list_sources", {})).status_code == 401
+        # Tampering with a client_id breaks its signature.
+        assert (await provider.get_client(client_id[:-2] + "xx")) is None
+        assert (await call_tool(client, access, "list_sources", {})).status_code == 200
+
+    run(provider, kb, scenario)
+
+
+def test_expired_access_token_rejected(provider, kb, monkeypatch):
+    async def scenario(client):
+        client_id = (await register(client)).json()["client_id"]
+        monkeypatch.setattr(auth_module, "ACCESS_TTL", -10)
+        _, r = await sign_in(client, client_id)
+        assert (await call_tool(client, r.json()["access_token"], "list_sources", {})).status_code == 401
+
+    run(provider, kb, scenario)
+
+
+def test_healthz_is_public(provider, kb):
+    async def scenario(client):
+        r = await client.get("/healthz")
+        assert r.status_code == 200 and r.json() == {"ok": True}
+
+    run(provider, kb, scenario)
+
+
+@pytest.mark.parametrize("uri, allowed", [
+    ("http://127.0.0.1:33418/", True),
+    ("http://localhost:5000/callback", True),
+    ("http://[::1]:8080/", True),
+    ("https://vscode.dev/redirect", True),
+    ("https://127.0.0.1/", False),          # loopback only over http, as native clients use
+    ("http://127.0.0.1.evil.example/", False),
+    ("https://evil.example/cb", False),
+])
+def test_redirect_policy(uri, allowed):
+    assert is_allowed_redirect(uri, ("https://vscode.dev/redirect",)) is allowed

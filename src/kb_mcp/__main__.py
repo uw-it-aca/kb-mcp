@@ -28,6 +28,12 @@ def main(argv: list[str] | None = None) -> int:
         "--check", action="store_true",
         help="build the index, print a summary and exit instead of serving",
     )
+    parser.add_argument(
+        "--http", action="store_true",
+        help="serve over HTTP with GitHub sign-in (hosted mode; see README) instead of stdio",
+    )
+    parser.add_argument("--host", default="127.0.0.1", help="HTTP bind address (default: 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=8000, help="HTTP port (default: 8000)")
     args = parser.parse_args(argv)
 
     # stdout carries the MCP protocol over stdio, so all logging goes to stderr.
@@ -50,6 +56,19 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         print(kb.list_sources())
+        return 0
+
+    if args.http:
+        import uvicorn
+
+        from .hosted import SettingsError, build_app, provider_from_env
+
+        try:
+            provider = provider_from_env()
+        except (SettingsError, OSError, ValueError) as e:
+            log.error("%s", e)
+            return 2
+        uvicorn.run(build_app(kb, provider), host=args.host, port=args.port, log_level="info")
         return 0
 
     build_server(kb).run()

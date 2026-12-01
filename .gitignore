@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 # Local source lists point at personal checkout paths
 kb-sources.yml
+# Local secrets
+*.env
+*.pem

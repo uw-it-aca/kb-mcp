@@ -16,7 +16,7 @@ The knowledge base is:
 | Phase | Scope | State |
 |---|---|---|
 | 0 | Local stdio server over your own checkouts, read tools | **This release** |
-| 1 | Hosted on GKE, GitHub sign-in (org membership), synced from GitHub | Planned |
+| 1 | Hosted on GKE, GitHub sign-in (org membership), synced from GitHub | In progress: sign-in works locally, see [testing hosted mode locally](docs/hosted-local-test.md) |
 | 2 | Write-back: corrections to the glue repo as reviewed PRs, issues for everything else | Planned |
 
 ## Tools
@@ -107,3 +107,6 @@ Layout:
 - `src/kb_mcp/index.py`: heading-section splitting and the SQLite FTS5 index
 - `src/kb_mcp/kb.py`: the tool operations, as plain methods returning text
 - `src/kb_mcp/server.py`: MCP wiring (`mcp` SDK 2.x `MCPServer`)
+- `src/kb_mcp/hosted.py`: hosted mode (HTTP, settings from environment variables)
+- `src/kb_mcp/auth.py`: OAuth authorization server that delegates sign-in to GitHub; stateless signed tokens
+- `src/kb_mcp/github.py`: GitHub OAuth exchange and org membership checks via the GitHub App
