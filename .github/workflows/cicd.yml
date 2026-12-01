@@ -49,6 +49,10 @@ jobs:
 
     permissions:
       contents: read
+      # The vulnerability scan uploads its results to the repo's Security tab,
+      # and the upload reads this workflow run's details.
+      security-events: write
+      actions: read
 
     steps:
       - name: Checkout Repo
