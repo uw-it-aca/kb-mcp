@@ -42,8 +42,11 @@ Then:
 1. Note the **App ID** and **Client ID** on the app's page.
 2. **Generate a new client secret** and copy it.
 3. **Generate a private key**; a `.pem` file downloads.
-4. **Install App** → the org → *Only select repositories* → `copilot-knowledge-shared`
-   (sign-in doesn't need a repo, but syncing will in the next step).
+4. **Install App** (in the app's own settings sidebar) → **Install** next to the org.
+   GitHub won't ask for repositories: the app has no repository permissions
+   yet, so the installation can't reach any repo. Repository selection appears
+   once the app gains *Contents: read* for syncing; choose *Only select
+   repositories* → `copilot-knowledge-shared` then.
 
 ## 2. Run the server
 
@@ -71,6 +74,9 @@ GITHUB_APP_CLIENT_SECRET=<client secret>
 GITHUB_APP_PRIVATE_KEY_FILE=/secrets/app.pem
 ```
 
+`GITHUB_APP_PRIVATE_KEY_FILE` is the path *inside the container*. Leave it as
+`/secrets/app.pem` and mount your downloaded key there with `-v` below.
+
 Build and run, from the kb-mcp checkout:
 
 ```bash
@@ -78,8 +84,12 @@ docker build --target runtime -t kb-mcp:local .
 ```
 
 ```bash
-docker run --rm -p 127.0.0.1:8000:8000 --env-file ~/kb-mcp-dev.env -v ~/devel/copilot-knowledge-shared:/repos/kb:ro -v ~/kb-sources.docker.yml:/config/kb-sources.yml:ro -v /path/to/kb-mcp-dev.private-key.pem:/secrets/app.pem:ro kb-mcp:local --config /config/kb-sources.yml --http --host 0.0.0.0
+docker run --rm -p 127.0.0.1:8000:8000 --env-file ~/kb-mcp-dev.env -v ~/devel/copilot-knowledge-shared:/repos/kb:ro -v ~/kb-sources.docker.yml:/config/kb-sources.yml:ro -v ~/kb-mcp-dev.private-key.pem:/secrets/app.pem:ro kb-mcp:local --config /config/kb-sources.yml --http --host 0.0.0.0
 ```
+
+Replace `~/kb-mcp-dev.private-key.pem` with wherever you saved the key GitHub
+downloaded. If a `-v` source path doesn't exist, Docker silently creates an
+empty directory there instead of failing, so check the path.
 
 `curl http://localhost:8000/healthz` should print `{"ok":true}`.
 

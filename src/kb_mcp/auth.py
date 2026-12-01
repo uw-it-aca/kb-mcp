@@ -53,7 +53,7 @@ MEMBERSHIP_TTL = 3600
 # Where a dynamically registered client may receive its code. Loopback covers
 # VS Code and other desktop clients; anything else must be listed explicitly,
 # so nobody can register a client that sends a signed-in user's code elsewhere.
-DEFAULT_REDIRECT_URIS = ("https://vscode.dev/redirect",)
+DEFAULT_REDIRECT_URIS = ("https://vscode.dev/redirect", "https://insiders.vscode.dev/redirect")
 
 
 def is_allowed_redirect(uri: str, extra: tuple[str, ...]) -> bool:
@@ -115,9 +115,19 @@ class GitHubOAuthProvider:
     # --- client registration ---------------------------------------------------
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
-        for uri in client_info.redirect_uris or []:
-            if not is_allowed_redirect(str(uri), self.config.redirect_uris):
-                raise RegistrationError("invalid_redirect_uri", f"redirect URI not allowed: {uri}")
+        # Clients often offer several redirect URIs (VS Code sends web and
+        # loopback ones). Keep the allowed ones rather than refusing the whole
+        # registration; the response tells the client which were accepted.
+        uris = client_info.redirect_uris or []
+        allowed = [u for u in uris if is_allowed_redirect(str(u), self.config.redirect_uris)]
+        dropped = [str(u) for u in uris if u not in allowed]
+        if not allowed:
+            log.warning("refused client registration %r: no allowed redirect URI in %s",
+                        client_info.client_name, [str(u) for u in uris])
+            raise RegistrationError("invalid_redirect_uri", f"no allowed redirect URI in {dropped}")
+        if dropped:
+            log.info("client registration %r: dropped redirect URIs %s", client_info.client_name, dropped)
+        client_info.redirect_uris = allowed
         # The SDK returns this same object to the client after this call, so
         # replacing the random client_id with a signed copy of the registration
         # makes the client self-describing and nothing has to be stored.

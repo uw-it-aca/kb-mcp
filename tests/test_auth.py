@@ -262,6 +262,32 @@ def test_confidential_client_uses_derived_secret(provider, kb):
     run(provider, kb, scenario)
 
 
+def test_vscode_style_registration(provider, kb):
+    # Shaped like VS Code's request: several redirect URIs, extra grant types.
+    async def scenario(client):
+        r = await client.post("/register", json={
+            "client_name": "Visual Studio Code",
+            "client_uri": "https://code.visualstudio.com",
+            "grant_types": ["authorization_code", "refresh_token",
+                            "urn:ietf:params:oauth:grant-type:device_code"],
+            "response_types": ["code"],
+            "redirect_uris": ["https://insiders.vscode.dev/redirect", "https://vscode.dev/redirect",
+                              "http://127.0.0.1/", "http://127.0.0.1:33418/",
+                              "https://elsewhere.example/redirect"],
+            "token_endpoint_auth_method": "none",
+            "scope": "kb:read",
+        })
+        assert r.status_code == 201, r.text
+        assert r.json()["redirect_uris"] == [
+            "https://insiders.vscode.dev/redirect", "https://vscode.dev/redirect",
+            "http://127.0.0.1/", "http://127.0.0.1:33418/",
+        ]
+        _, r = await sign_in(client, r.json()["client_id"])
+        assert r.status_code == 200, r.text
+
+    run(provider, kb, scenario)
+
+
 def test_disallowed_redirect_uri_rejected(provider, kb):
     async def scenario(client):
         r = await register(client, redirect="https://evil.example/cb")

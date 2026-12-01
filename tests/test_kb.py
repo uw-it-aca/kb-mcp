@@ -91,6 +91,15 @@ def test_server_exposes_tools(kb):
     tools = {t.name for t in asyncio.run(mcp.list_tools())}
     assert tools == {"list_sources", "search", "grep", "read_file", "list_files", "recent_changes"}
 
+    # Clients that load tools on demand match questions against descriptions,
+    # so the discovery tools must say what the KB covers and which sources it has.
+    described = {t.name: t.description for t in asyncio.run(mcp.list_tools())}
+    for name in ("list_sources", "search"):
+        assert "team knowledge base" in described[name]
+        assert "deployment and CI/CD" in described[name]
+    assert "Sources: glue (glue), pathways (app)." in described["list_sources"]
+    assert all(described.values())
+
     result = asyncio.run(mcp.call_tool("grep", {"pattern": "zzz-no-match"}))
     assert not result.is_error
     assert result.content[0].text == "No lines match 'zzz-no-match'."
