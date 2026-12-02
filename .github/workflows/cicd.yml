@@ -110,8 +110,26 @@ jobs:
         shell: bash
         run: >-
           docker run --rm -u root -t
+          -v "${PWD}:/coverage"
           app-test-container
           bash -c ". ./docker/test.sh"
+
+      # Coverage reporting never fails the build: an outage at Coveralls
+      # shouldn't block a deploy.
+      - name: Prepare Coverage Report
+        continue-on-error: true
+        shell: bash
+        run: |
+          python -m pip install --quiet 'coverage>=7.5'
+          python -m coverage combine --keep
+          python -m coverage xml
+
+      - name: Upload Coverage to Coveralls
+        continue-on-error: true
+        uses: coverallsapp/github-action@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          file: coverage.xml
 
       - name: Run vulnerability scan
         uses: uw-it-aca/actions/container-vuln-scan@main

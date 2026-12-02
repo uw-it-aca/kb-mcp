@@ -1,5 +1,8 @@
 # kb-mcp
 
+[![Build, Test and Deploy](https://github.com/uw-it-aca/kb-mcp/actions/workflows/cicd.yml/badge.svg?branch=main)](https://github.com/uw-it-aca/kb-mcp/actions/workflows/cicd.yml)
+[![Coverage Status](https://coveralls.io/repos/github/uw-it-aca/kb-mcp/badge.svg?branch=main)](https://coveralls.io/github/uw-it-aca/kb-mcp?branch=main)
+
 An [MCP](https://modelcontextprotocol.io) server that makes the team knowledge
 base searchable from any MCP-capable assistant: GitHub Copilot in VS Code,
 or anything else that speaks the protocol. It doesn't depend on any AI provider:
