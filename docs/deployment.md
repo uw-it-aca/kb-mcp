@@ -62,6 +62,12 @@ One entry at `kb-mcp/prod/secrets` (mount `axdd/kv`, the chart's
 | `github-app-client-secret` | Client secret |
 | `github-app-private-key` | Contents of the downloaded `.pem`, including the BEGIN/END lines |
 | `kb-signing-key` | Output of `openssl rand -hex 32`. Changing it later signs everyone out |
+| `log-missed-queries` | `false`. See *Settings that change without a deploy* below |
+
+`log-missed-queries` must exist before deploying: an ExternalSecret whose
+Vault property is missing doesn't sync, and pods that mount its Secret won't
+start. (Rollouts keep the old pods running, so this blocks the rollout, not
+the service.)
 
 External Secrets copies these into the Kubernetes Secret
 `kb-mcp.axdd.s.uw.edu-secrets`, which the Deployment reads as environment
@@ -78,6 +84,45 @@ name resolves.
 The workflow uses the org secrets `GH_AUTH_TOKEN` and `GCP_JSON_KEY`. In the
 org's **Settings → Secrets and variables → Actions**, make sure `kb-mcp` is
 among the repositories each one is available to.
+
+## Settings that change without a deploy
+
+`log-missed-queries` lives in its own Secret, `kb-mcp.axdd.s.uw.edu-settings`,
+mounted as files at `/settings`. Kubelet updates mounted Secret files in place
+and the server re-reads them every 30 seconds, so a change needs no deploy or
+restart:
+
+1. Set `log-missed-queries` in Vault (`kb-mcp/prod/secrets`) to `true` or `false`.
+2. External Secrets picks it up on its next refresh (up to an hour), or at once with:
+
+   ```bash
+   kubectl annotate externalsecret kb-mcp.axdd.s.uw.edu-settings force-sync="$(date +%s)" --overwrite -n kb-mcp-prod
+   ```
+
+3. Within about a minute each pod logs `setting log-missed-queries is now on`
+   (or `off`).
+
+When it's on, a search or grep that finds nothing logs its query text with
+the tool-call line, redacted and truncated, with no user identity. See the
+README's *What's logged*.
+
+## Reading the logs
+
+Logs are JSON lines, so they can be filtered by field. With `kubectl` and `jq`:
+
+```bash
+kubectl logs -n kb-mcp-prod -l app.kubernetes.io/name=kb-mcp --tail=-1 --since=24h | jq -c 'select(.event == "tool_call") | {tool, ok, ms, results, matches, path}'
+```
+
+Searches that found nothing (when `log-missed-queries` is on):
+
+```bash
+kubectl logs -n kb-mcp-prod -l app.kubernetes.io/name=kb-mcp --tail=-1 --since=24h | jq -r 'select(.query) | .query' | sort | uniq -c | sort -rn
+```
+
+`kubectl logs -l` shows only 10 lines per pod unless `--tail=-1` is given.
+How long the cluster keeps logs is set by the platform; check before relying
+on long-term trends.
 
 ## First deploy
 

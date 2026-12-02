@@ -16,6 +16,7 @@ from starlette.responses import JSONResponse, Response
 
 from .auth import CALLBACK_PATH, SCOPE, GitHubOAuthProvider
 from .kb import KB
+from .usage import tool_call
 
 INSTRUCTIONS = """\
 Team knowledge base: a "glue" repo that explains how our applications, \
@@ -89,7 +90,8 @@ def build_server(kb: KB, name: str = "kb", auth: GitHubOAuthProvider | None = No
         f"README overview, layout and latest commit. Sources: {sources}."
     ))
     def list_sources() -> str:
-        return kb.list_sources()
+        with tool_call("list_sources"):
+            return kb.list_sources()
 
     @mcp.tool(annotations=READ_ONLY, structured_output=False, description=(
         f"Search the team knowledge base for {TOPICS}. Use it for questions about "
@@ -102,7 +104,8 @@ def build_server(kb: KB, name: str = "kb", auth: GitHubOAuthProvider | None = No
         source: OptionalSource = None,
         limit: Annotated[int, Field(ge=1, le=50)] = 10,
     ) -> str:
-        return kb.search(query, source, limit)
+        with tool_call("search"):
+            return kb.search(query, source, limit)
 
     @mcp.tool(annotations=READ_ONLY, structured_output=False)
     def grep(
@@ -115,7 +118,8 @@ def build_server(kb: KB, name: str = "kb", auth: GitHubOAuthProvider | None = No
         """Find exact text in the team knowledge base: hostnames, service and \
 setting names, IDs, error messages. Returns source:path:line: text for each \
 matching line."""
-        return kb.grep(pattern, source, path_prefix, ignore_case, limit)
+        with tool_call("grep"):
+            return kb.grep(pattern, source, path_prefix, ignore_case, limit)
 
     @mcp.tool(annotations=READ_ONLY, structured_output=False)
     def read_file(
@@ -126,7 +130,8 @@ matching line."""
     ) -> str:
         """Read a team knowledge base document, or a line range of it, with line \
 numbers. Long output is truncated; continue with start_line."""
-        return kb.read_file(source, path, start_line, end_line)
+        with tool_call("read_file"):
+            return kb.read_file(source, path, start_line, end_line)
 
     @mcp.tool(annotations=READ_ONLY, structured_output=False)
     def list_files(
@@ -134,7 +139,8 @@ numbers. Long output is truncated; continue with start_line."""
         prefix: Annotated[str, Field(description="Only paths starting with this, e.g. 'docs/apps/'.")] = "",
     ) -> str:
         """List the documents a team knowledge base source contains."""
-        return kb.list_files(source, prefix)
+        with tool_call("list_files"):
+            return kb.list_files(source, prefix)
 
     @mcp.tool(annotations=READ_ONLY, structured_output=False)
     def recent_changes(
@@ -143,6 +149,7 @@ numbers. Long output is truncated; continue with start_line."""
     ) -> str:
         """What changed recently in the team knowledge base: newest commits \
 across sources, with the documents each one changed."""
-        return kb.recent_changes(limit, source)
+        with tool_call("recent_changes"):
+            return kb.recent_changes(limit, source)
 
     return mcp
