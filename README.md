@@ -56,10 +56,11 @@ the current project only.
 
 ### GitHub Copilot CLI
 
-Use local mode ([below](#running-it-locally-instead)) for now. The Copilot CLI
-receives the hosted server's sign-in challenge but doesn't start a browser
-sign-in, so the hosted server stays unauthenticated (seen December 2026). In
-`~/.copilot/mcp-config.json`:
+**In a container (how most of the team runs it), use local mode**
+([below](#running-it-locally-instead)): install `kb-mcp` in the image and mount
+a checkout of `copilot-knowledge-shared` read-only. There's no sign-in, so the
+container never needs to reach a browser. In `~/.copilot/mcp-config.json`
+inside the container:
 
 ```json
 {
@@ -74,11 +75,14 @@ sign-in, so the hosted server stays unauthenticated (seen December 2026). In
 }
 ```
 
-**In a container**, install `kb-mcp` in the image and mount a checkout of
-`copilot-knowledge-shared` read-only. Local mode has no sign-in, so the
-container doesn't need to reach a browser. (Browser sign-in to the hosted
-server from inside a container would also need the browser's redirect to
-`127.0.0.1` to reach the container, i.e. host networking.)
+The hosted server from a container isn't tested yet. Browser sign-in ends with
+a redirect to `127.0.0.1` on the host, which only reaches a CLI inside a
+container with host networking, and it also depends on the CLI supporting
+OAuth sign-in for remote servers.
+
+On a machine with VS Code, VS Code copies its MCP servers into
+`~/.copilot/mcp-config.json` for the Copilot sessions it runs, so a `kb` entry
+may already be there. That entry comes from VS Code; you don't need to add it.
 
 ### Other MCP clients
 
