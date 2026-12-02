@@ -80,6 +80,16 @@ a redirect to `127.0.0.1` on the host, which only reaches a CLI inside a
 container with host networking, and it also depends on the CLI supporting
 OAuth sign-in for remote servers.
 
+**Possibly coming: personal tokens.** The plan is to let you sign in once in
+an ordinary browser on your machine, at a page on the hosted server, and get a
+token to paste into the container's CLI config as an `Authorization` header.
+The container would then use the hosted server directly: always current, with
+no checkout to keep pulled, nothing to install in the image, and no browser
+needed inside the container. The same rules as browser sign-in would apply
+(`uw-it-aca` members only, re-checked hourly, tokens expire). This isn't built
+yet; it's planned alongside the write-back phase, which decides what such a
+token may do. Until then, use local mode as above.
+
 On a machine with VS Code, VS Code copies its MCP servers into
 `~/.copilot/mcp-config.json` for the Copilot sessions it runs, so a `kb` entry
 may already be there. That entry comes from VS Code; you don't need to add it.
