@@ -35,6 +35,9 @@ class FakeGitHub:
         self.members = {"alice"}
         self.membership_calls = 0
         self.repos = {}  # "owner/name" -> API body, for repos the installation can see
+        # Failure switches, for testing that errors refuse access.
+        self.user_api_down = False        # GET /user fails after a good code exchange
+        self.membership_api_down = False  # org membership check fails
 
     def handler(self, request: httpx2.Request) -> httpx2.Response:
         url, auth = request.url, request.headers.get("authorization", "")
@@ -44,6 +47,8 @@ class FakeGitHub:
                 return httpx2.Response(200, json={"access_token": f"gho_{code}"})
             return httpx2.Response(200, json={"error": "bad_verification_code"})
         if url.path == "/user":
+            if self.user_api_down:
+                return httpx2.Response(502)
             code = auth.removeprefix("Bearer gho_")
             uid, login = self.users[code]
             return httpx2.Response(200, json={"id": uid, "login": login})
@@ -65,6 +70,8 @@ class FakeGitHub:
             return httpx2.Response(404)
         if url.path.startswith(f"/orgs/{ORG}/members/"):
             self.membership_calls += 1
+            if self.membership_api_down:
+                return httpx2.Response(502)
             login = url.path.rsplit("/", 1)[1]
             return httpx2.Response(204 if login in self.members else 404)
         return httpx2.Response(404)
@@ -387,3 +394,134 @@ def test_healthz_is_public(provider, kb):
 ])
 def test_redirect_policy(uri, allowed):
     assert is_allowed_redirect(uri, ("https://vscode.dev/redirect",)) is allowed
+
+
+# --- When something goes wrong, access is refused --------------------------
+
+
+def test_membership_check_error_refuses(provider, kb, fake_github):
+    # A GitHub outage during the hourly recheck must not let anyone through,
+    # or removed members would regain access whenever GitHub is down.
+    async def scenario(client):
+        client_id = (await register(client)).json()["client_id"]
+        _, r = await sign_in(client, client_id)
+        token = r.json()["access_token"]
+        provider._membership.clear()  # cache expired
+        fake_github.membership_api_down = True
+        assert (await call_tool(client, token, "list_sources", {})).status_code == 401
+
+    run(provider, kb, scenario)
+
+
+def test_membership_check_error_during_refresh_refuses(provider, kb, fake_github):
+    async def scenario(client):
+        client_id = (await register(client)).json()["client_id"]
+        _, r = await sign_in(client, client_id)
+        fake_github.membership_api_down = True
+        refresh = r.json()["refresh_token"]
+        form = {"grant_type": "refresh_token", "client_id": client_id, "refresh_token": refresh}
+        r = await client.post("/token", data=form)
+        # Refused, but not as invalid_grant: the refresh token isn't revoked...
+        assert r.status_code == 400 and r.json()["error"] == "invalid_request"
+        # ...so it works again once GitHub does.
+        fake_github.membership_api_down = False
+        assert (await client.post("/token", data=form)).status_code == 200
+
+    run(provider, kb, scenario)
+
+
+def test_callback_rejects_forged_or_expired_state(provider, kb):
+    async def scenario(client):
+        forged = jwt.encode({"aud": "state", "client_id": "kbc.x", "redirect_uri": LOOPBACK,
+                             "explicit": True, "code_challenge": "c", "state": "s",
+                             "scopes": ["kb:read"], "exp": 9999999999}, "x" * 40, algorithm="HS256")
+        expired = provider._sign("state", {"client_id": "kbc.x", "redirect_uri": LOOPBACK}, ttl=-10)
+        for state in (forged, expired, ""):
+            r = await client.get("/auth/callback", params={"code": "good-alice", "state": state})
+            # No redirect anywhere, so no code can reach a client.
+            assert r.status_code == 400 and "location" not in r.headers
+
+    run(provider, kb, scenario)
+
+
+def test_github_failures_during_sign_in_issue_no_code(provider, kb, fake_github):
+    async def scenario(client):
+        client_id = (await register(client)).json()["client_id"]
+        # GitHub rejects the code exchange.
+        query, r = await sign_in(client, client_id, github_code="not-a-real-code")
+        assert r is None and query["error"] == "server_error"
+        # The exchange works but looking up the user fails.
+        fake_github.user_api_down = True
+        query, r = await sign_in(client, client_id)
+        assert r is None and query["error"] == "server_error"
+        fake_github.user_api_down = False
+        # The membership check fails.
+        fake_github.membership_api_down = True
+        query, r = await sign_in(client, client_id)
+        assert r is None and query["error"] == "server_error"
+
+    run(provider, kb, scenario)
+
+
+def test_cancelled_github_sign_in_is_access_denied(provider, kb):
+    async def scenario(client):
+        client_id = (await register(client)).json()["client_id"]
+        verifier, challenge = pkce()
+        r = await client.get("/authorize", params={
+            "response_type": "code", "client_id": client_id, "redirect_uri": LOOPBACK,
+            "code_challenge": challenge, "code_challenge_method": "S256", "state": "s"})
+        state = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+        # GitHub sends the user back with an error and no code when they cancel.
+        r = await client.get("/auth/callback", params={"error": "access_denied", "state": state})
+        query = parse_qs(urlparse(r.headers["location"]).query)
+        assert query["error"] == ["access_denied"] and "code" not in query
+
+    run(provider, kb, scenario)
+
+
+def test_refresh_token_only_works_for_its_own_client(provider, kb):
+    async def scenario(client):
+        alice_client = (await register(client)).json()["client_id"]
+        # Registrations are self-describing, so a different client needs
+        # different metadata; identical ones would get the same client_id.
+        other_client = (await register(client, redirect="http://localhost:5000/")).json()["client_id"]
+        assert other_client != alice_client
+        _, r = await sign_in(client, alice_client)
+        r = await client.post("/token", data={"grant_type": "refresh_token", "client_id": other_client,
+                                              "refresh_token": r.json()["refresh_token"]})
+        assert r.status_code == 400 and r.json()["error"] == "invalid_grant"
+
+    run(provider, kb, scenario)
+
+
+def test_authorize_refuses_another_resource(provider, kb):
+    async def scenario(client):
+        client_id = (await register(client)).json()["client_id"]
+        _, challenge = pkce()
+        r = await client.get("/authorize", params={
+            "response_type": "code", "client_id": client_id, "redirect_uri": LOOPBACK,
+            "code_challenge": challenge, "code_challenge_method": "S256", "state": "s",
+            "resource": "https://elsewhere.example/mcp"})
+        # Back to the client with an error, never on to GitHub.
+        assert r.status_code == 302
+        back = urlparse(r.headers["location"])
+        assert f"{back.scheme}://{back.netloc}{back.path}" == LOOPBACK
+        query = parse_qs(back.query)
+        assert query["error"] == ["invalid_request"] and "unknown resource" in query["error_description"][0]
+
+    run(provider, kb, scenario)
+
+
+def test_deleted_github_account_is_not_a_member(provider):
+    # A token can outlive its GitHub account; a missing account counts as "not a member".
+    assert asyncio.run(provider.github.is_org_member(123456789)) is False
+
+
+def test_unknown_client_ids_are_refused(provider):
+    assert asyncio.run(provider.get_client("some-other-client")) is None
+    assert asyncio.run(provider.get_client("kbc.not-a-jwt")) is None
+
+
+def test_short_signing_key_is_refused(provider):
+    with pytest.raises(ValueError, match="at least 32 characters"):
+        GitHubOAuthProvider(AuthConfig(public_url=PUBLIC, signing_key="too-short"), provider.github)

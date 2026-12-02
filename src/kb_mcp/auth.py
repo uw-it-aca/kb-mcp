@@ -258,7 +258,14 @@ class GitHubOAuthProvider:
                             expires_at=r["exp"], resource=self.config.resource_url, subject=r["sub"])
 
     async def exchange_refresh_token(self, client, refresh_token: RefreshToken, scopes: list[str]) -> OAuthToken:
-        if not await self._is_member(int(refresh_token.subject), fresh=True):
+        try:
+            member = await self._is_member(int(refresh_token.subject), fresh=True)
+        except GitHubError as e:
+            # Refuse, but not with invalid_grant: the refresh token is still
+            # good once GitHub answers again.
+            log.warning("membership check failed, refusing refresh: %s", e)
+            raise TokenError("invalid_request", "couldn't check organization membership; try again shortly") from None
+        if not member:
             raise TokenError("invalid_grant", "no longer a member of the organization")
         login = (self._verify("refresh", refresh_token.token) or {}).get("login", "")
         return self._issue(client.client_id, refresh_token.subject, login, scopes or refresh_token.scopes)
