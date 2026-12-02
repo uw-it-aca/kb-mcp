@@ -5,18 +5,119 @@ base searchable from any MCP-capable assistant: GitHub Copilot in VS Code,
 or anything else that speaks the protocol. It doesn't depend on any AI provider:
 the server is plain search and file reading, and the assistant does the reasoning.
 
-The knowledge base is:
+The hosted server at `https://kb-mcp.axdd.s.uw.edu` serves the team's glue
+repo, [`copilot-knowledge-shared`](https://github.com/uw-it-aca/copilot-knowledge-shared):
+institutional knowledge, and how apps, services and dependencies fit together.
+Sign-in is with GitHub, for members of the `uw-it-aca` org. Run locally, the
+server can also index other checkouts, such as app repos' documentation.
 
-- **the glue repo**: institutional knowledge, and how apps, services and
-  dependencies fit together; every doc file in it is indexed;
-- **app repos**: their documentation only (README, `docs/`), never their code.
+## Connecting
+
+Use the hosted server unless you need something it doesn't cover. The first
+time, your assistant opens a browser for GitHub sign-in: approve
+**uw-it-aca-kb-mcp**, and the browser lands on a local "Sign-in successful"
+page served by your assistant. Close it and go back. You stay signed in for
+about 90 days, and access ends within an hour of leaving the org.
+
+### VS Code (GitHub Copilot)
+
+Command Palette → **MCP: Open User Configuration**, then add:
+
+```json
+{
+  "servers": {
+    "kb": {
+      "type": "http",
+      "url": "https://kb-mcp.axdd.s.uw.edu/mcp"
+    }
+  }
+}
+```
+
+Start it from the code lens above the entry (or **MCP: List Servers → kb →
+Start**) and choose **Authenticate** when asked. In Copilot Chat's agent mode
+the `kb` tools are then available; asking about architecture, deployment or
+how something works across apps should lead Copilot to them.
+
+If **Authenticate** seems to do nothing, check the **Accounts** menu (bottom
+left) for a pending sign-in request, and if there isn't one, run
+**Developer: Reload Window** and start the server again. VS Code can get stuck
+if it first contacted the server while it was unavailable.
+
+### Claude Code
+
+```bash
+claude mcp add --transport http --scope user kb https://kb-mcp.axdd.s.uw.edu/mcp
+```
+
+Then, in a Claude Code session, run `/mcp`, select `kb` and authenticate.
+`--scope user` makes it available in every project; leave it out to add it to
+the current project only.
+
+### GitHub Copilot CLI
+
+**In a container (how most of the team runs it), use local mode**
+([below](#running-it-locally-instead)): install `kb-mcp` in the image and mount
+a checkout of `copilot-knowledge-shared` read-only. There's no sign-in, so the
+container never needs to reach a browser. In `~/.copilot/mcp-config.json`
+inside the container:
+
+```json
+{
+  "mcpServers": {
+    "kb": {
+      "type": "local",
+      "command": "kb-mcp",
+      "args": ["--config", "/home/you/kb-sources.yml"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+The hosted server from a container isn't tested yet. Browser sign-in ends with
+a redirect to `127.0.0.1` on the host, which only reaches a CLI inside a
+container with host networking, and it also depends on the CLI supporting
+OAuth sign-in for remote servers.
+
+**Possibly coming: personal tokens.** The plan is to let you sign in once in
+an ordinary browser on your machine, at a page on the hosted server, and get a
+token to paste into the container's CLI config as an `Authorization` header.
+The container would then use the hosted server directly: always current, with
+no checkout to keep pulled, nothing to install in the image, and no browser
+needed inside the container. The same rules as browser sign-in would apply
+(`uw-it-aca` members only, re-checked hourly, tokens expire). This isn't built
+yet; it's planned alongside the write-back phase, which decides what such a
+token may do. Until then, use local mode as above.
+
+On a machine with VS Code, VS Code copies its MCP servers into
+`~/.copilot/mcp-config.json` for the Copilot sessions it runs, so a `kb` entry
+may already be there. That entry comes from VS Code; you don't need to add it.
+
+### Other MCP clients
+
+Any client that supports remote MCP servers with OAuth sign-in (dynamic client
+registration) should work if it receives the sign-in result on a loopback
+address (`http://127.0.0.1:<port>` or `http://localhost:<port>`), as desktop
+and command-line clients usually do. Clients that use another redirect
+address, such as a custom `app://` scheme, are refused until that address is
+added to `KB_REDIRECT_URIS`; the server log names the refused address.
+
+### ChatGPT, claude.ai and other web assistants
+
+Not enabled. Web assistants connect from their provider's servers, not your
+machine, so turning one on means the provider's backend reads the KB on your
+behalf. That's a decision for the team, not a setting to flip quietly. Doing
+it means adding the provider's OAuth callback URL to `KB_REDIRECT_URIS` in
+`docker/prod-values.yml`, and, for ChatGPT, a workspace admin allowing custom
+connectors.
 
 ## Status
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Local stdio server over your own checkouts, read tools | **This release** |
-| 1 | Hosted on GKE, GitHub sign-in (org membership), synced from GitHub | In progress: sign-in and GitHub sync verified locally ([testing hosted mode locally](docs/hosted-local-test.md)); GKE deployment next |
+| 0 | Local stdio server over your own checkouts, read tools | Done |
+| 1 | Hosted on GKE, GitHub sign-in (org membership), synced from GitHub | **Live** at `https://kb-mcp.axdd.s.uw.edu` |
 | 2 | Write-back: corrections to the glue repo as reviewed PRs, issues for everything else | Planned |
 
 ## Tools
@@ -35,7 +136,11 @@ All tools are read-only.
 The index is in memory and rebuilt per source when its files change (checked at
 most every 2 seconds), so a `git pull` or a local edit shows up on the next call.
 
-## Using it locally
+## Running it locally instead
+
+Local mode needs no sign-in and can index any checkouts you have, including
+app repos' docs. It reads your files, so it's only as current as your last
+`git pull`.
 
 1. Install (Python 3.11+):
 
@@ -68,7 +173,9 @@ most every 2 seconds), so a `git pull` or a local edit shows up on the next call
    Copilot's agent mode then lists the `kb` tools. Keep your checkouts current
    with `git pull`; the server picks up changes on its own.
 
-## Hosted mode
+   For Claude Code: `claude mcp add --scope user kb -- kb-mcp --config ~/kb-sources.yml`.
+
+## Hosted mode (running the server)
 
 `kb-mcp --http` serves the KB over HTTP behind GitHub sign-in (members of the
 GitHub org only) and keeps its own clone of the KB repo, synced through a
@@ -120,7 +227,7 @@ one-time setup (production GitHub App, Vault, DNS) and troubleshooting.
 
 ## Development
 
-The test suite runs in Docker, which is also how the hosted version will ship:
+The test suite runs in Docker, which is also how the hosted version ships:
 
 ```bash
 docker build --target app-test-container -t kb-mcp:test .
