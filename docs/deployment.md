@@ -4,7 +4,7 @@ kb-mcp runs as one production instance on GKE at
 `https://kb-mcp.axdd.s.uw.edu`, deployed by the shared uw-it-aca CI/CD:
 
 ```
-push to main ─► GitHub Actions (.github/workflows/cicd.yml)
+push to main ─► GitHub Actions (.github/workflows/cicd.yml; skipped when only *.md, docs/ or LICENSE changed)
                  ├─ lint (ruff + license headers), build, test (docker/test.sh), image scan
                  ├─ push image ─► us-docker.pkg.dev/uwit-mci-axdd/containers/kb-mcp:<sha>
                  └─ render django-production-chart with docker/prod-values.yml
