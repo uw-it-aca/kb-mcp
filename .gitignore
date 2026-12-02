@@ -8,3 +8,6 @@ kb-sources.yml
 # Local secrets
 *.env
 *.pem
+.coverage
+.coverage.*
+coverage.xml
