@@ -69,6 +69,8 @@ environmentVariables:
     value: "300"
   - name: KB_DATA_DIR
     value: /tmp/kb-mcp
+  - name: KB_SETTINGS_DIR
+    value: /settings
 
 # Everything about the GitHub App and token signing comes from Vault. See
 # docs/deployment.md for the Vault path and keys.
@@ -88,6 +90,18 @@ externalSecrets:
           property: github-app-private-key
         - name: kb-signing-key
           property: kb-signing-key
+    # Settings that can change without a deploy: mounted as files below,
+    # which kubelet updates in place, and re-read by the server every 30s.
+    - name: kb-mcp.axdd.s.uw.edu-settings
+      externalKey: kb-mcp/prod/secrets
+      data:
+        - name: log-missed-queries
+          property: log-missed-queries
+
+mountedSecrets:
+  enabled: true
+  secretName: kb-mcp.axdd.s.uw.edu-settings
+  mountPath: /settings
 
 environmentVariablesSecrets:
   githubAppId:

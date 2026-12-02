@@ -196,9 +196,41 @@ the full setup. Settings are environment variables:
 | `KB_SYNC_INTERVAL` | | Seconds between fetches (default 300, minimum 30) |
 | `KB_DATA_DIR` | | Where the clone lives (default `/tmp/kb-mcp`) |
 | `KB_REDIRECT_URIS` | | Extra exact OAuth redirect URIs to allow, comma-separated. Loopback and `vscode.dev` are always allowed |
+| `KB_SETTINGS_DIR` | | Directory of setting files the server re-reads every 30 s, so they change without a restart (in the cluster: a mounted Secret). Currently one: `log-missed-queries` |
+| `KB_LOG_MISSED_QUERIES` | | `true` to log searches that found nothing (see below). Ignored when `KB_SETTINGS_DIR` is set; the file there decides |
+| `KB_LOG_FORMAT` | | `json` for JSON log lines outside `--http` (hosted mode always uses them) |
 
 The GitHub App needs *Members: read* (organization) and *Contents: read*
 (repository), installed on the org with only the KB repo selected.
+
+## What's logged
+
+The aim is to see how the KB is used, and where it falls short, without
+recording who uses it.
+
+- **Sign-ins**: `signed in GitHub user id=… login=…`, and refused or failed
+  sign-ins. This is the only record tied to a person, and it says nothing
+  about what they did afterwards.
+- **One line per tool call**, with no user identity and no question or answer
+  text: the tool, how long it took, whether it worked, and counts (search
+  results and whether search fell back to matching any word, grep matches,
+  files listed, commits shown). For `read_file`, the document's path, which
+  lines were read and whether the output was truncated, which shows which
+  docs are used and which are too long.
+- **Searches that found nothing** (`search` with no results, `grep` with no
+  matches): the query text is added to that line **only when
+  `log-missed-queries` is on**. It's off by default. When on, the text is
+  redacted like KB content and cut to 200 characters, still with no user
+  identity. Natural-language questions rarely find nothing (search falls back
+  to any word), so what this catches is specific terms the KB doesn't contain:
+  hostnames, product names, acronyms.
+- **Requests**: method, path and status. Query strings are dropped (on the
+  sign-in routes they carry one-time codes), and so are health checks.
+- **Sync and redaction**: commits picked up, files indexed, failed fetches,
+  and the file and line of any redacted credential (never the value).
+
+Hosted mode writes JSON lines, so these fields can be queried directly in the
+cluster's logging.
 
 ## What is and isn't exposed
 
@@ -254,3 +286,5 @@ Layout:
 - `src/kb_mcp/github.py`: GitHub OAuth exchange, org membership checks and repo lookups via the GitHub App
 - `src/kb_mcp/sync.py`: the hosted server's own clone of the KB repo
 - `src/kb_mcp/redact.py`: credential redaction
+- `src/kb_mcp/logs.py`: log format (JSON lines in hosted mode) and noise filters
+- `src/kb_mcp/usage.py`: the per-tool-call log line and the live `log-missed-queries` setting

@@ -10,6 +10,7 @@ import logging
 import os
 import sys
 
+from . import logs
 from .config import ConfigError, load_config
 from .kb import KB
 from .server import build_server
@@ -36,8 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8000, help="HTTP port (default: 8000)")
     args = parser.parse_args(argv)
 
-    # stdout carries the MCP protocol over stdio, so all logging goes to stderr.
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(name)s: %(message)s")
+    # JSON lines in hosted mode, for the cluster's log collector; plain text
+    # locally. Either way to stderr: stdout carries the protocol over stdio.
+    logs.configure(json_lines=args.http or os.environ.get("KB_LOG_FORMAT") == "json")
 
     if args.http:
         return serve_http(args)
@@ -85,7 +87,8 @@ def serve_http(args) -> int:
     if repo_sync is None:
         _report(kb)
     app = build_app(kb, provider, (repo_sync, sync.interval) if repo_sync else None)
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    # log_config=None: keep the logging configured above instead of uvicorn's own.
+    uvicorn.run(app, host=args.host, port=args.port, log_config=None)
     return 0
 
 
